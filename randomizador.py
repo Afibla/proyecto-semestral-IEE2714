@@ -101,3 +101,26 @@ def generarCaso(rutaImagen, R, C, d, semilla, rutaMosaico, rutaGT):
     np.savez(rutaGT, P=matrizP, perm=perm, R=R, C=C, d=d, semilla=semilla)
 
     return mosaico, matrizP, parchesOriginales
+
+
+if __name__ == "__main__":
+    # Uso:
+    #   python randomizador.py --imagen foto.jpg --R 6 --C 7 --d 3 --semilla 42 --mosaico caso_mosaico.png --gt caso_gt.npz
+    # Imprime un anclaje de ejemplo (1-based) para usar con main.py.
+    import argparse
+    ap = argparse.ArgumentParser(description="Genera un caso de prueba (mosaico + ground truth aparte).")
+    ap.add_argument("--imagen", required=True)
+    ap.add_argument("--R", type=int, required=True)
+    ap.add_argument("--C", type=int, required=True)
+    ap.add_argument("--d", type=int, required=True, choices=[0, 1, 3, 5])
+    ap.add_argument("--semilla", type=int, default=0)
+    ap.add_argument("--mosaico", default="caso_mosaico.png")
+    ap.add_argument("--gt", default="caso_gt.npz")
+    a = ap.parse_args()
+    _, P, _ = generarCaso(a.imagen, a.R, a.C, a.d, a.semilla, a.mosaico, a.gt)
+    print("Mosaico guardado en:", a.mosaico)
+    print("Ground truth guardado en:", a.gt, "(no entregar al ensamblador)")
+    # Anclaje de ejemplo: la celda central de la salida
+    r_t, c_t = a.R // 2, a.C // 2
+    k = int(P[r_t, c_t])
+    print(f"Anclaje de ejemplo (1-based): --ancla {k // a.C + 1} {k % a.C + 1} {r_t + 1} {c_t + 1}")
