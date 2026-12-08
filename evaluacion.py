@@ -31,7 +31,7 @@ def metricas(P_hat, P_gt):
 
 def main():
     ap = argparse.ArgumentParser(description="Calcula A_pos y A_adj contra el ground truth.")
-    ap.add_argument("--resultado", required=True, help="resultado.npz generado por ensamblador.py")
+    ap.add_argument("--resultado", required=True, help="resultado.npz generado por main.py")
     ap.add_argument("--gt", required=True, help="ground truth .npz generado por el randomizador")
     a = ap.parse_args()
     P_hat = np.load(a.resultado)["P_hat"]

@@ -1,0 +1,8 @@
+# Núcleo del ensamblador (main.py, randomizador, evaluación, interpolación, benchmark)
+numpy>=1.24
+pillow>=9.0
+
+# Sólo para el notebook de demostración (Demo.ipynb)
+matplotlib>=3.7
+scikit-image>=0.21
+jupyter
