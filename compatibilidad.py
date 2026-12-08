@@ -1,123 +1,76 @@
+# compatibilidad.py
+# Medida de disimilitud entre parches basada en gradientes
+# ("Mahalanobis Gradient Compatibility"), adaptada a la falta d de píxeles.
+#
+# Convención:  D_horiz[i, j] = costo de poner el parche i a la IZQUIERDA de j
+#              D_vert[i, j]  = costo de poner el parche i ARRIBA de j
+# Diagonal = +inf (un parche no puede ser vecino de sí mismo).
+
 import numpy as np
-from scipy.ndimage import sobel
 
-def costo_borde_horizontal(parche_left, parche_right, alfa=0.5):
+def _estadisticas_gradiente(G, reg):
     """
-    Calcula la discrepancia de colocar 'parche_left' a la IZQUIERDA de 'parche_right'.
-    
-    parche_left: (H, W, 3)
-    parche_right: (H, W, 3)
-    alfa: Peso para balancear la diferencia de color y la continuidad de gradiente.
+    G: (N, L, 3) gradientes de borde de cada parche.
+    Devuelve media (N, 3) y matriz de blanqueo W (N, 3, 3) tal que
+    ||(x - mu) @ W||^2 = (x - mu) S^-1 (x - mu)^T  (distancia de Mahalanobis).
     """
-    # Validar alpha en el rango [0, 1]
-    if not (0 <= alfa <= 1):
-        raise ValueError("El parámetro alfa debe estar en el rango [0, 1]")
-    
-    # Convertir a punto flotante para evitar saturación y errores de tipo
-    L = np.asarray(parche_left, dtype=np.float64)
-    R = np.asarray(parche_right, dtype=np.float64)
-    
-    # Columna derecha de L (borde Este) y columna izquierda de R (borde Oeste)
-    borde_L = L[:, -1, :]
-    borde_R = R[:, 0, :]
-    
-    # 1. Discrepancia directa de intensidad/color (SAD)
-    costo_color = np.mean(np.abs(borde_L - borde_R))
-    
-    # 2. Comparación de Gradientes Modificados (MGC)
-    # Predicción del borde derecho de L hacia R: L[:,-1] + (L[:,-1] - L[:,-2])
-    dL = L[:, -1, :] - L[:, -2, :]
-    pred_R = borde_L + dL
-    costo_mgc_L = np.mean(np.abs(pred_R - borde_R))
-    
-    # Predicción del borde izquierdo de R hacia L: R[:,0] - (R[:,1] - R[:,0])
-    dR = R[:, 1, :] - R[:, 0, :]
-    pred_L = borde_R - dR
-    costo_mgc_R = np.mean(np.abs(borde_L - pred_L))
-    
-    costo_gradiente = 0.5 * (costo_mgc_L + costo_mgc_R)
-    
-    return (1.0 - alfa) * costo_color + alfa * costo_gradiente
+    N = G.shape[0]
+    mu = G.mean(axis=1) # mu = (N, 3)
+    Gc = G - mu[:, None, :] # centrado, cuanto difiere cada gradiente del promedio
+    # Matriz de covarianza (N, 3, 3) = E[Gc^T Gc] / L
+    # diag de S = varianza de cada canal (color), off-diag = covarianza entre canales
+    S = np.einsum("nli,nlj->nij", Gc, Gc) / max(G.shape[1] - 1, 1)
+    S = S + reg * np.eye(3)[None] # regularización para evitar división por cero
+    W = np.empty_like(S)
+    for n in range(N):
+        W[n] = np.linalg.cholesky(np.linalg.inv(S[n]))
+    return mu, W
 
 
-def costo_borde_vertical(parche_top, parche_bottom, alfa=0.5):
+def _mgc_izq_der(P, d, reg=1.0):
     """
-    Calcula la discrepancia de colocar 'parche_top' ARRIBA de 'parche_bottom'.
-    
-    parche_top: (H, W, 3)
-    parche_bottom: (H, W, 3)
+    P: (N, H, W, 3) float. Costo de poner i a la izquierda de j.
     """
-    if not (0 <= alfa <= 1):
-        raise ValueError("El parámetro alfa debe estar en el rango [0, 1]")
-    
-    T = np.asarray(parche_top, dtype=np.float64)
-    B = np.asarray(parche_bottom, dtype=np.float64)
+    N = P.shape[0]
+    gap = d + 1.0
 
-    borde_T = T[-1, :, :]
-    borde_B = B[0, :, :]
-    
-    costo_color = np.mean(np.abs(borde_T - borde_B))
-    
-    dT = T[-1, :, :] - T[-2, :, :]
-    pred_B = borde_T + dT
-    costo_mgc_T = np.mean(np.abs(pred_B - borde_B))
-    
-    dB = B[1, :, :] - B[0, :, :]
-    pred_T = borde_B - dB
-    costo_mgc_B = np.mean(np.abs(borde_T - pred_T))
-    
-    costo_gradiente = 0.5 * (costo_mgc_T + costo_mgc_B)
-    
-    return (1.0 - alfa) * costo_color + alfa * costo_gradiente
+    ult = P[:, :, -1, :] # última columna de cada parche (N,H,3)
+    pri = P[:, :, 0, :]  # primera columna (N,H,3)
 
-def costo_borde_horizontal_avanzado(parche_left, parche_right, W_b=1, alfa=0.4):
-    L = parche_left.astype(np.float64)
-    R = parche_right.astype(np.float64)
-    
-    # 1. Extraer franjas de ancho W_b en lugar de 1 sola columna
-    franja_L = L[:, -W_b:, :]
-    franja_R = R[:, :W_b, :]
-    
-    # Diferencia de intensidad en la franja
-    costo_color = np.mean(np.abs(franja_L - franja_R))
-    
-    # 2. Gradientes 2D usando Sobel en la franja limítrofe
-    gx_L = sobel(franja_L, axis=1)
-    gy_L = sobel(franja_L, axis=0)
-    mag_L = np.sqrt(gx_L**2 + gy_L**2)
-    
-    gx_R = sobel(franja_R, axis=1)
-    gy_R = sobel(franja_R, axis=0)
-    mag_R = np.sqrt(gx_R**2 + gy_R**2)
-    
-    costo_grad = np.mean(np.abs(mag_L - mag_R))
-    
-    return (1.0 - alfa) * costo_color + alfa * costo_grad
+    # Gradientes internos en la dirección izquierda -> derecha
+    G_izq = P[:, :, -1, :] - P[:, :, -2, :]   # lado derecho del parche izquierdo
+    G_der = P[:, :, 1, :] - P[:, :, 0, :]     # lado izquierdo del parche derecho
 
-def costo_borde_vertical_avanzado(parche_top, parche_bottom, W_b=4, alfa=0.4):
+    # Cambio promedio y cuánto varía
+    mu_L, W_L = _estadisticas_gradiente(G_izq, reg)
+    mu_R, W_R = _estadisticas_gradiente(G_der, reg)
+
+    D_LR = np.empty((N, N))
+    D_RL = np.empty((N, N))
+    for i in range(N):
+        # Gradiente cruzando la costura si i está a la izquierda de cada j
+        X = (pri - ult[i][None]) / gap # (N,H,3)
+        Z = (X - mu_L[i]) @ W_L[i] # cuanto difiere del gradiente promedio y reescala según la varianza
+        D_LR[i, :] = np.mean(np.sum(Z * Z, axis=2), axis=1)
+    for j in range(N):
+        # Gradiente cruzando la costura si cada i está a la izquierda de j
+        X = (pri[j][None] - ult) / gap               # (N,H,3)
+        Z = (X - mu_R[j]) @ W_R[j]
+        D_RL[:, j] = np.mean(np.sum(Z * Z, axis=2), axis=1)
+
+    D = D_LR + D_RL
+    np.fill_diagonal(D, np.inf)
+    return D
+
+
+def calcular_matrices_mgc(parches, d, reg=1.0):
     """
-    Calcula la discrepancia al colocar 'parche_top' ARRIBA de 'parche_bottom'.
-    Evalúa una franja de alto W_b píxeles en el borde de contacto (Sur/Norte).
+    parches: (N, ph, pw, 3) uint8 o float.
+    d: interleave estimado (0, 1, 3 o 5).
+    Devuelve (D_horiz, D_vert), ambas (N, N).
     """
-    T = parche_top.astype(np.float64)
-    B = parche_bottom.astype(np.float64)
-    
-    # 1. Extraer franjas de alto W_b (filas del borde Sur de T y borde Norte de B)
-    franja_T = T[-W_b:, :, :]  # Últimas W_b filas del parche superior
-    franja_B = B[:W_b, :, :]   # Primeras W_b filas del parche inferior
-    
-    # 2. Diferencia directa de intensidad/color en la franja
-    costo_color = np.mean(np.abs(franja_T - franja_B))
-    
-    # 3. Gradientes 2D usando Sobel en la franja limítrofe
-    gx_T = sobel(franja_T, axis=1)
-    gy_T = sobel(franja_T, axis=0)
-    mag_T = np.sqrt(gx_T**2 + gy_T**2)
-    
-    gx_B = sobel(franja_B, axis=1)
-    gy_B = sobel(franja_B, axis=0)
-    mag_B = np.sqrt(gx_B**2 + gy_B**2)
-    
-    costo_grad = np.mean(np.abs(mag_T - mag_B))
-    
-    return (1.0 - alfa) * costo_color + alfa * costo_grad
+    P = parches.astype(np.float64)
+    D_horiz = _mgc_izq_der(P, d, reg)
+    # Vertical = horizontal sobre los parches transpuestos (filas <-> columnas)
+    D_vert = _mgc_izq_der(P.transpose(0, 2, 1, 3), d, reg)
+    return D_horiz, D_vert
