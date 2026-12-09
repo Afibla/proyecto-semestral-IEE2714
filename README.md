@@ -170,11 +170,3 @@ benchmark_ensamblaje.py   experimentos masivos
 Demo.ipynb                demostración visual
 imagenes/                 imágenes de prueba
 ```
-
----
-
-## Referencias
-
-- A. C. Gallagher, "Jigsaw puzzles with pieces of unknown orientation," *CVPR*, 2012.
-- D. Pomeranz, M. Shemesh, O. Ben-Shahar, "A fully automated greedy square jigsaw puzzle solver," *CVPR*, 2011.
-- G. Paikin, A. Tal, "Solving multiple square jigsaw puzzles with missing pieces," *CVPR*, 2015.
